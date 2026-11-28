@@ -1,0 +1,14 @@
+# Sirket verisi ve sifreler GitHub'a GIRMEZ
+.env
+data/*
+!data/.gitkeep
+!data/README.md
+*.xlsx
+*.numbers
+*.csv
+
+# Python / Docker
+__pycache__/
+.venv/
+pgdata/
+.DS_Store
