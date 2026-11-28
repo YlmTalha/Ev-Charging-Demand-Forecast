@@ -1,43 +1,47 @@
--- EV şarj talebi tahmini — şema
--- NOT: Sütun adları/tipleri Nature Scientific Data makalesindeki 16 sütuna göre yazıldı.
---      CSV indirilince tipler (özellikle Duration, Demand birimi) kontrol edilip güncellenecek.
+-- EV şarj talebi tahmini — şema (Şarj Mahal, Ocak–Kasım 2026, anonimleştirilmiş)
+-- Birimler: kwh = kWh, duration_min = dakika. Zamanlar Türkiye saati (UTC kayması düzeltilmiş).
 
--- 1) Ham veri (CSV buraya olduğu gibi yüklenir)
+-- 1) Ham veri: CSV (data/sessions_clean.csv) buraya olduğu gibi yüklenir
 CREATE TABLE raw_sessions (
-    chargingsessionid text, userid text, chargerid text, chargercompany text,
-    location text, chargertype text, chargercapacity text, chargerac_dc text,
-    startday text, starttime text, endday text, endtime text,
-    startdatetime text, enddatetime text, duration text, demand text
+    session_id   text, station_id text, connector_id text, site_name text,
+    user_code    text, start_ts   text, end_ts text,
+    kwh          text, duration_min text, soc_start text, soc_end text,
+    quality_flag text
 );
 
--- 2) Normalize tablolar
+-- 2) Normalize tablolar (1 lokasyon -> N istasyon -> N oturum, 1 kullanıcı -> N oturum)
+CREATE TABLE sites (
+    site_id    serial PRIMARY KEY,
+    site_name  text NOT NULL UNIQUE
+);
+
+CREATE TABLE stations (
+    station_id text PRIMARY KEY,
+    site_id    integer NOT NULL REFERENCES sites(site_id)
+);
+
 CREATE TABLE users (
-    user_id        integer PRIMARY KEY            -- 0 = abone olmayan müşteri
-);
-
-CREATE TABLE chargers (
-    charger_id       integer PRIMARY KEY,
-    charger_company  text,
-    location         text,
-    charger_type     text,
-    charger_capacity numeric,
-    charger_ac_dc    text
+    user_code  text PRIMARY KEY                   -- anonim kod (U00001 ...), gerçek ID yok
 );
 
 CREATE TABLE charging_sessions (
-    session_id      bigint PRIMARY KEY,
-    user_id         integer NOT NULL REFERENCES users(user_id),
-    charger_id      integer NOT NULL REFERENCES chargers(charger_id),
-    start_datetime  timestamp NOT NULL,
-    end_datetime    timestamp NOT NULL,
-    duration        numeric,                       -- birim: CSV'den doğrulanacak
-    demand          numeric                        -- birim: CSV'den doğrulanacak
+    session_id    bigint PRIMARY KEY,
+    station_id    text    NOT NULL REFERENCES stations(station_id),
+    connector_id  smallint NOT NULL,
+    user_code     text    NOT NULL REFERENCES users(user_code),
+    start_ts      timestamp NOT NULL,
+    end_ts        timestamp NOT NULL,
+    kwh           numeric NOT NULL,                -- hedef: talep (kWh)
+    duration_min  numeric,
+    soc_start     smallint,
+    soc_end       smallint,
+    quality_flag  text                             -- NULL = temiz; zero_kwh, bad_duration, over_24h, kwh_outlier
 );
-CREATE INDEX idx_sessions_start ON charging_sessions (start_datetime);
-CREATE INDEX idx_sessions_charger ON charging_sessions (charger_id);
-CREATE INDEX idx_sessions_user ON charging_sessions (user_id);
+CREATE INDEX idx_sessions_start   ON charging_sessions (start_ts);
+CREATE INDEX idx_sessions_station ON charging_sessions (station_id);
+CREATE INDEX idx_sessions_user    ON charging_sessions (user_code);
 
--- 3) Model tarafı: çalıştırma kaydı, metrikler, tahminler (modelin çıktısı DB'ye geri yazılır)
+-- 3) Model tarafı: çalıştırma kaydı ve tahminler (modelin çıktısı DB'ye geri yazılır)
 CREATE TABLE model_runs (
     run_id       serial PRIMARY KEY,
     model_name   text NOT NULL,
@@ -58,11 +62,21 @@ CREATE TABLE forecasts (
 );
 CREATE INDEX idx_forecasts_date ON forecasts (target_date);
 
--- 4) Modelin okuyacağı günlük özet
+-- 4) Modelin okuyacağı özetler (yalnızca temiz oturumlar)
 CREATE VIEW daily_demand AS
-SELECT start_datetime::date AS day,
-       COUNT(*)             AS sessions,
-       SUM(demand)          AS total_demand
+SELECT start_ts::date  AS day,
+       COUNT(*)        AS sessions,
+       SUM(kwh)        AS total_kwh
 FROM charging_sessions
+WHERE quality_flag IS NULL
+GROUP BY 1
+ORDER BY 1;
+
+CREATE VIEW hourly_demand AS
+SELECT date_trunc('hour', start_ts) AS hour,
+       COUNT(*)                     AS sessions,
+       SUM(kwh)                     AS total_kwh
+FROM charging_sessions
+WHERE quality_flag IS NULL
 GROUP BY 1
 ORDER BY 1;

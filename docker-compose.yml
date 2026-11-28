@@ -8,7 +8,7 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./sql:/docker-entrypoint-initdb.d:ro   # ilk açılışta 01_schema.sql çalışır
-      - ./data:/data:ro                         # indirilen CSV buraya konur
+      - ./sql:/docker-entrypoint-initdb.d:ro   # ilk açılışta 01_schema.sql, sonra 02_load.sql çalışır
+      - ./data:/data:ro                         # sessions_clean.csv buraya konur (GitHub dışı)
 volumes:
   pgdata:
