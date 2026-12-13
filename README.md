@@ -19,6 +19,7 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r ml/requirements.txt
 python ml/train.py              # trains, writes model_runs + forecasts
 python ml/index_benchmark.py    # index experiment on a 2.4M-row temp table
+python ml/structure_benchmark.py # relational vs JSONB comparison
 ```
 Open http://127.0.0.1:5050
 
