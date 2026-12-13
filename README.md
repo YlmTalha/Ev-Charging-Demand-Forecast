@@ -1,18 +1,29 @@
-# EV Şarj Talebi Tahmini (DBMS Projesi)
+# EV Charging Demand Forecasting (DBMS Project)
 
-Senaryo: zaman serisi tahmini. Veri: Güney Kore EV şarj oturumları (72.856 oturum, CC BY 4.0).
+Database + machine learning integration: daily charging demand (kWh) is read from PostgreSQL with SQL,
+three models are trained, and the forecasts are written back to PostgreSQL and shown on a Flask page.
 
-## Akış
-CSV → PostgreSQL (Docker) → Python SQL ile günlük talebi çeker → model → tahminler `forecasts` tablosuna geri yazılır → Flask sayfası gösterir
+Data: anonymised charging sessions of a real charging operator, Jan-Nov 2026 (not included in the repo).
 
-## Yapılacaklar
-- [ ] 1. Hocadan senaryo onayı (EV şarj verisiyle talep tahmini)
-- [ ] 2. CSV'yi indir, `data/` klasörüne koy
-- [ ] 3. `cp .env.example .env`, parolayı değiştir, `docker compose up -d`
-- [ ] 4. CSV'yi `raw_sessions`'a yükle, tipleri kontrol et, normalize tablolara aktar
-- [ ] 5. `daily_demand` görünümünden SQL ile veri çek, ön işleme (eksik, aykırı, lag)
-- [ ] 6. Baseline (ortalama) + Linear Regression / Random Forest, zamana göre train/test
-- [ ] 7. MAE / RMSE hesapla, `model_runs` ve `forecasts` tablolarına yaz
-- [ ] 8. Flask basit sayfa + Dockerfile
-- [ ] 9. İndeksli / indeksiz sorgu süresi karşılaştırması (veri yapısı etkisi bölümü)
-- [ ] 10. Mimari diyagram, rapor (Medium), GitHub, demo videosu
+## Flow
+CSV -> PostgreSQL (Docker, `raw_sessions` -> normalised tables) -> `daily_demand` view -> `ml/train.py`
+(naive baseline, Linear Regression, Random Forest) -> `model_runs` + `forecasts` tables -> Flask page.
+
+## Run
+```bash
+cp .env.example .env            # set a password
+# put sessions_clean.csv into ./data  (not in git)
+docker compose up -d --build    # first start loads the CSV; app serves on :5050
+
+python -m venv .venv && source .venv/bin/activate
+pip install -r ml/requirements.txt
+python ml/train.py              # trains, writes model_runs + forecasts
+python ml/index_benchmark.py    # index experiment on a 2.4M-row temp table
+```
+Open http://127.0.0.1:5050
+
+The CSV is loaded only when the database volume is created. To reload from scratch, remove the
+`pgdata` volume (`docker compose down -v`) and start again.
+
+## Files
+- `sql/` schema and loader, `ml/` training and index benchmark, `app/` Flask page, `docs/` architecture diagram.

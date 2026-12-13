@@ -1,4 +1,5 @@
-# EV şarj talebi tahmini — PostgreSQL (Docker)
+# EV charging demand forecasting: PostgreSQL + Flask app
+# (EV şarj talebi tahmini: PostgreSQL + Flask uygulaması)
 services:
   db:
     image: postgres:16
@@ -8,7 +9,25 @@ services:
       - "5432:5432"
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./sql:/docker-entrypoint-initdb.d:ro   # ilk açılışta 01_schema.sql, sonra 02_load.sql çalışır
-      - ./data:/data:ro                         # sessions_clean.csv buraya konur (GitHub dışı)
+      - ./sql:/docker-entrypoint-initdb.d:ro   # first start runs 01_schema.sql then 02_load.sql
+      - ./data:/data:ro                         # sessions_clean.csv goes here (not on GitHub)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    container_name: ev_app
+    env_file: .env
+    environment:
+      PGHOST: db          # inside Docker the DB host is the service name (Docker içinde DB adresi servis adıdır)
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "5050:5050"
+
 volumes:
   pgdata:
