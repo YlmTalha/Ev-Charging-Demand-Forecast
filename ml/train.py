@@ -62,7 +62,7 @@ def read_daily(conn):
 def make_features(df):
     s = df["total_kwh"]
     X = pd.DataFrame(index=df.index)
-    X["dow"] = df.index.dayofweek
+    X["dow"] = df.index.day_of_week
     X["is_weekend"] = (X["dow"] >= 5).astype(int)
     X["month"] = df.index.month
     X["lag_1"] = s.shift(1)               # dunku talep

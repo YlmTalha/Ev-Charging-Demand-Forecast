@@ -26,5 +26,20 @@ Open http://127.0.0.1:5050
 The CSV is loaded only when the database volume is created. To reload from scratch, remove the
 `pgdata` volume (`docker compose down -v`) and start again.
 
+## Results
+Test period 2026-10-01 to 2026-11-27 (58 days), trained on 245 days before it.
+
+| Model | MAE (kWh) | RMSE (kWh) | MAPE (%) |
+|---|---|---|---|
+| Naive (same day last week) | 345.2 | 438.8 | 13.7 |
+| Linear Regression | 319.9 | 420.3 | 11.9 |
+| Random Forest | 319.1 | 405.9 | 12.3 |
+
+Index on `start_ts` (2.45M rows): one-week range 54.8 ms -> 0.2 ms (256x).
+Relational vs JSONB (1.22M rows): daily kWh 93.8 ms vs 424.8 ms, storage 80 MB vs 183 MB.
+
 ## Files
-- `sql/` schema and loader, `ml/` training and index benchmark, `app/` Flask page, `docs/` architecture diagram.
+- `sql/` schema and loader
+- `ml/` training (`train.py`), index benchmark, relational vs JSONB benchmark
+- `app/` Flask page and `/api/forecasts` JSON endpoint
+- `docs/` architecture diagram (`architecture.png`, `architecture.svg`)
