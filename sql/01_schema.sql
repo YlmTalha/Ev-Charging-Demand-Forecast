@@ -62,6 +62,16 @@ CREATE TABLE forecasts (
 );
 CREATE INDEX idx_forecasts_date ON forecasts (target_date);
 
+-- Next 7 days after the data ends, from the best model refit on all days
+-- (Verinin bittiği günden sonraki 7 gün; tüm veriyle yeniden eğitilen en iyi modelden)
+CREATE TABLE IF NOT EXISTS next_forecasts (
+    id               serial PRIMARY KEY,
+    run_id           integer NOT NULL REFERENCES model_runs(run_id),
+    target_date      date NOT NULL,
+    predicted_demand numeric NOT NULL,
+    created_at       timestamp NOT NULL DEFAULT now()
+);
+
 -- 4) Modelin okuyacağı özetler (yalnızca temiz oturumlar)
 CREATE VIEW daily_demand AS
 SELECT start_ts::date  AS day,

@@ -1,5 +1,8 @@
 """Gunluk EV sarj talebi tahmini: DB'den oku -> model egit -> sonuclari DB'ye yaz.
 
+En iyi model (en dusuk MAE) tum veriyle yeniden egitilir ve verinin bittigi
+gunden sonraki 7 gun tahmin edilip next_forecasts tablosuna yazilir.
+
 Calistirma (Proje klasorunde, Docker DB acikken):
     pip install -r ml/requirements.txt
     python ml/train.py
@@ -13,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import psycopg2
+from sklearn.base import clone
 from sklearn.ensemble import RandomForestRegressor
 from sklearn.linear_model import LinearRegression
 from sklearn.metrics import mean_absolute_error, mean_squared_error
@@ -81,6 +85,47 @@ def metrics(y, p):
     return mae, rmse, mape
 
 
+HORIZON = 7                    # days forecast ahead (ileriye tahmin edilen gun sayisi)
+
+NEXT_FORECASTS_DDL = """
+CREATE TABLE IF NOT EXISTS next_forecasts (
+    id               serial PRIMARY KEY,
+    run_id           integer NOT NULL REFERENCES model_runs(run_id),
+    target_date      date NOT NULL,
+    predicted_demand numeric NOT NULL,
+    created_at       timestamp NOT NULL DEFAULT now()
+)"""
+
+
+def forecast_future(df, mdl, feats, days=HORIZON):
+    """Recursive forecast of the days after the data ends: each prediction feeds the
+    next day's lag/rolling features. (Ozyinelemeli tahmin: her tahmin bir sonraki
+    gunun lag/rolling ozelliklerine girdi olur.)"""
+    s = df["total_kwh"].copy()
+    out = []
+    for _ in range(days):
+        d = s.index[-1] + pd.Timedelta(days=1)
+        s.loc[d] = np.nan
+        X, _ = make_features(pd.DataFrame({"total_kwh": s}))
+        if mdl is None:   # naive baseline: same day last week (gecen haftanin ayni gunu)
+            p = float(s.loc[d - pd.Timedelta(days=7)])
+        else:
+            p = float(mdl.predict(X.loc[[d], feats])[0])
+        s.loc[d] = p
+        out.append((d, p))
+    return out
+
+
+def save_next(conn, run_id, future):
+    with conn.cursor() as cur:
+        cur.execute(NEXT_FORECASTS_DDL)  # existing volumes skip init scripts (mevcut volume'da init calismaz)
+        cur.executemany(
+            "INSERT INTO next_forecasts (run_id, target_date, predicted_demand) VALUES (%s,%s,%s)",
+            [(run_id, d.date(), float(round(p, 3))) for d, p in future],
+        )
+    conn.commit()
+
+
 def save_run(conn, name, notes, tr, te, m, preds):
     with conn.cursor() as cur:
         cur.execute(
@@ -127,12 +172,22 @@ def main():
             notes = f"Ozellikler: {', '.join(feats)}"
         m = metrics(test["y"], preds)
         run_id = save_run(conn, name, notes, train, test, m, preds)
-        rows.append((run_id, name, *m))
+        rows.append((run_id, name, *m, mdl))
 
     print(f"\n{'run':>3}  {'model':<18} {'MAE':>8} {'RMSE':>8} {'MAPE%':>7}")
     for r in rows:
         print(f"{r[0]:>3}  {r[1]:<18} {r[2]:>8.1f} {r[3]:>8.1f} {r[4]:>7.1f}")
+
+    # best model refit on all days, then the next 7 days (en iyi model tum veriyle, sonraki 7 gun)
+    best = min(rows, key=lambda r: r[2])
+    final = None if best[5] is None else clone(best[5]).fit(data[feats], data["y"])
+    future = forecast_future(df, final, feats)
+    save_next(conn, best[0], future)
+    print(f"\nSonraki {HORIZON} gun ({best[1]}, run {best[0]}):")
+    for d, p in future:
+        print(f"  {d.date().isoformat()} {d.day_name()[:3]}  {p:>8,.0f} kWh")
     conn.close()
+    return 0
 
 
 if __name__ == "__main__":
