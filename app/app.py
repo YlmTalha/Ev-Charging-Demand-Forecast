@@ -6,14 +6,18 @@ Run (project folder, Docker DB running, venv active):
 """
 import os
 import sys
+import threading
+import time
 from pathlib import Path
 
-from flask import Flask, abort, jsonify, render_template, request
+from flask import Flask, abort, jsonify, redirect, render_template, request, url_for
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ml"))
+import train  # noqa: E402
 from train import connect  # noqa: E402  (reuses .env based connection)
 
 app = Flask(__name__)
+retrain_lock = threading.Lock()  # one training at a time (aynı anda tek eğitim)
 
 
 def query(sql, params=()):
@@ -80,8 +84,9 @@ def index():
                (SELECT COALESCE(SUM(kwh), 0) FROM charging_sessions WHERE quality_flag IS NULL) AS kwh
     """)[0]
     runs = query("SELECT * FROM model_runs ORDER BY run_id DESC LIMIT 30")
+    status = {"msg": request.args.get("msg"), "busy": retrain_lock.locked()}
     if not runs:
-        return render_template("index.html", o=overview, runs=[], latest=[], chart=None)
+        return render_template("index.html", o=overview, runs=[], latest=[], chart=None, status=status)
 
     # latest run of each model = the current comparison (her modelin son çalıştırması)
     latest = query("""SELECT DISTINCT ON (model_name) * FROM model_runs
@@ -100,9 +105,30 @@ def index():
     rows = query("SELECT target_date, predicted_demand, actual_demand FROM forecasts "
                  "WHERE run_id = %s ORDER BY target_date", (sel,))
     last = rows[-14:][::-1]
+    # latest 7-day forecast (en son 7 günlük tahmin); table may not exist on an old volume
+    nxt = query("""SELECT n.target_date, n.predicted_demand, r.model_name, r.run_id, n.created_at
+                   FROM next_forecasts n JOIN model_runs r USING (run_id)
+                   WHERE n.run_id = (SELECT MAX(run_id) FROM next_forecasts)
+                   ORDER BY n.target_date""") if query(
+        "SELECT to_regclass('next_forecasts') IS NOT NULL AS ok")[0]["ok"] else []
     return render_template("index.html", o=overview, runs=runs, latest=latest, best=best,
                            baseline=baseline, gain=gain, worst_mae=worst_mae, run=run, sel=sel,
-                           chart=line_chart(rows), last=last)
+                           chart=line_chart(rows), last=last, nxt=nxt,
+                           status=status, trained_at=runs[0]["trained_at"])
+
+
+@app.route("/retrain", methods=["POST"])
+def retrain():
+    """Retrain all models in-process, then go back to the page.
+    (Tüm modelleri yeniden eğitir, sonra sayfaya döner.)"""
+    if not retrain_lock.acquire(blocking=False):
+        return redirect(url_for("index", msg="busy"))
+    try:
+        t0 = time.time()
+        train.main()
+        return redirect(url_for("index", msg=f"done:{time.time() - t0:.1f}"))
+    finally:
+        retrain_lock.release()
 
 
 @app.route("/api/forecasts")
@@ -113,6 +139,15 @@ def api_forecasts():
     rows = query("SELECT target_date, predicted_demand, actual_demand FROM forecasts "
                  "WHERE run_id = %s ORDER BY target_date", (run_id,))
     return jsonify([{k: (str(v) if k == "target_date" else float(v)) for k, v in r.items()} for r in rows])
+
+
+@app.route("/api/next")
+def api_next():
+    """Latest 7-day forecast as JSON. (En son 7 günlük tahmin, JSON.)"""
+    rows = query("""SELECT target_date, predicted_demand, run_id FROM next_forecasts
+                    WHERE run_id = (SELECT MAX(run_id) FROM next_forecasts) ORDER BY target_date""")
+    return jsonify([{"target_date": str(r["target_date"]), "predicted_demand": float(r["predicted_demand"]),
+                     "run_id": r["run_id"]} for r in rows])
 
 
 if __name__ == "__main__":
