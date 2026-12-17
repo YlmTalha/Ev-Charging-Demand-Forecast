@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EV Charging Demand Forecast</title>
+<style>
+  :root {
+    --bg: #f4f6f8; --card: #ffffff; --ink: #111827; --muted: #6b7280; --line: #e5e7eb;
+    --accent: #0e9f6e; --accent-soft: #e7f7f0; --actual: #1f2937; --pred: #0e9f6e;
+    --bad: #dc2626; --good: #059669; --head: #0b1f33;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+         background: var(--bg); color: var(--ink); font-size: 14px; }
+  header { background: var(--head); color: #fff; }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; padding-top: 22px; padding-bottom: 22px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo { width: 38px; height: 38px; border-radius: 10px; background: var(--accent); display: grid; place-items: center; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.2px; }
+  header p { margin: 2px 0 0; color: #9fb3c8; font-size: 13px; }
+  .pill { font-size: 12px; color: #cfe3f5; border: 1px solid #27445f; border-radius: 999px; padding: 5px 12px; }
+  .pill b { color: #fff; }
+  main.wrap { padding-top: 24px; padding-bottom: 48px; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 18px; }
+  .kpi { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; }
+  .kpi .label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
+  .kpi .value { font-size: 26px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+  .kpi .note { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .kpi.hl { border-color: var(--accent); background: linear-gradient(180deg, var(--accent-soft), #fff 70%); }
+  .kpi.hl .value { color: var(--accent); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; margin-bottom: 18px; }
+  .card h2 { font-size: 15px; margin: 0; }
+  .card .sub { color: var(--muted); font-size: 12.5px; margin: 3px 0 14px; }
+  .grid2 { display: grid; grid-template-columns: 1.1fr 1fr; gap: 18px; align-items: start; }
+  .legend { display: flex; gap: 16px; font-size: 12.5px; color: var(--muted); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 4px; }
+  .tab { border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; color: var(--ink); text-decoration: none; font-size: 12.5px; }
+  .tab:hover { border-color: var(--accent); }
+  .tab.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  svg text { font-family: inherit; }
+  .pt { opacity: 0; } .pt:hover { opacity: 1; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 8px 10px; border-bottom: 1px solid #f0f1f3; text-align: left; }
+  th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .3px; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.sel td { background: var(--accent-soft); }
+  .bar { height: 8px; border-radius: 4px; background: #d1d5db; }
+  .bar.best { background: var(--accent); }
+  .tag { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--accent-soft); border-radius: 6px; padding: 2px 6px; margin-left: 6px; }
+  .err { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; } a:hover { text-decoration: underline; }
+  code { background: #f3f4f6; border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+  .flow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+  .flow span { background: #f3f4f6; border-radius: 6px; padding: 4px 8px; color: var(--ink); }
+  details summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+  footer { color: var(--muted); font-size: 12px; text-align: center; }
+  @media (max-width: 860px) { .kpis { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <div class="logo">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z" fill="#fff"/></svg>
+      </div>
+      <div>
+        <h1>EV Charging Demand Forecast</h1>
+        <p>Next-day charging demand (kWh) &middot; PostgreSQL + machine learning</p>
+      </div>
+    </div>
+    <div class="pill">Data <b>{{ o.first_day }}</b> to <b>{{ o.last_day }}</b></div>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="kpis">
+    <div class="kpi">
+      <div class="label">Sessions in database</div>
+      <div class="value">{{ "{:,}".format(o.sessions) }}</div>
+      <div class="note">{{ "{:,}".format(o.clean) }} clean &middot; {{ o.stations }} stations, {{ o.sites }} sites</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Energy delivered</div>
+      <div class="value">{{ "{:,.0f}".format(o.kwh / 1000) }} MWh</div>
+      <div class="note">over {{ o.days }} days with clean sessions</div>
+    </div>
+    {% if chart %}
+    <div class="kpi hl">
+      <div class="label">Best model &middot; MAE</div>
+      <div class="value">{{ "%.0f"|format(best.mae) }} kWh</div>
+      <div class="note">{{ best.model_name }} &middot; MAPE {{ "%.1f"|format(best.mape) }}%</div>
+    </div>
+    <div class="kpi">
+      <div class="label">Better than baseline</div>
+      <div class="value">{% if gain is not none %}{{ "%.1f"|format(gain) }}%{% else %}-{% endif %}</div>
+      <div class="note">lower MAE than "same day last week"</div>
+    </div>
+    {% else %}
+    <div class="kpi" style="grid-column: span 2">
+      <div class="label">Models</div>
+      <div class="value">No runs yet</div>
+      <div class="note">Run <code>python ml/train.py</code> to train and write results back.</div>
+    </div>
+    {% endif %}
+  </section>
+
+  {% if chart %}
+  <section class="card">
+    <h2>Actual vs predicted daily demand</h2>
+    <div class="sub">Run #{{ run.run_id }} &middot; {{ run.model_name }} &middot; test period {{ run.test_start }} to {{ run.test_end }}
+      &middot; trained on {{ run.train_start }} to {{ run.train_end }}</div>
+    <div class="legend">
+      <span><i style="background:var(--actual)"></i>Actual</span>
+      <span><i style="background:var(--pred)"></i>Predicted</span>
+      <span><i style="background:#fca5a5;height:8px"></i>Error</span>
+    </div>
+    <svg viewBox="0 0 {{ chart.w }} {{ chart.h }}" width="100%" role="img" aria-label="Actual vs predicted daily demand">
+      {% for y, label in chart.yticks %}
+        <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ y }}" y2="{{ y }}" stroke="#eef0f3"/>
+        <text x="{{ chart.left - 10 }}" y="{{ y + 4 }}" text-anchor="end" font-size="11" fill="#6b7280">{{ label }}</text>
+      {% endfor %}
+      <text x="14" y="{{ chart.h / 2 }}" transform="rotate(-90 14 {{ chart.h / 2 }})" text-anchor="middle" font-size="11" fill="#6b7280">kWh per day</text>
+      {% for x, label in chart.xlabels %}
+        <text x="{{ x }}" y="{{ chart.bottom + 22 }}" text-anchor="middle" font-size="11" fill="#6b7280">{{ label }}</text>
+      {% endfor %}
+      <line x1="{{ chart.left }}" x2="{{ chart.right }}" y1="{{ chart.bottom }}" y2="{{ chart.bottom }}" stroke="#d1d5db"/>
+      <path d="{{ chart.band }}" fill="#fca5a5" fill-opacity="0.35" stroke="none"/>
+      <path d="{{ chart.actual }}" fill="none" stroke="var(--actual)" stroke-width="2" stroke-linejoin="round"/>
+      <path d="{{ chart.pred }}" fill="none" stroke="var(--pred)" stroke-width="2.25" stroke-linejoin="round"/>
+      {% for p in chart.points %}
+        <g class="pt">
+          <rect x="{{ p.x - 8 }}" y="0" width="16" height="{{ chart.bottom }}" fill="#000" fill-opacity="0.03"/>
+          <circle cx="{{ p.x }}" cy="{{ p.ya }}" r="3.5" fill="var(--actual)"/>
+          <circle cx="{{ p.x }}" cy="{{ p.yp }}" r="3.5" fill="var(--pred)"/>
+          <title>{{ p.date }}: actual {{ "{:,.0f}".format(p.a) }} kWh, predicted {{ "{:,.0f}".format(p.p) }} kWh ({{ "%+.0f"|format(p.p - p.a) }})</title>
+        </g>
+      {% endfor %}
+    </svg>
+    <div class="tabs">
+      {% for r in latest %}
+        <a class="tab {{ 'on' if r.run_id == sel else '' }}" href="/?run_id={{ r.run_id }}">{{ r.model_name }}</a>
+      {% endfor %}
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Model comparison</h2>
+      <div class="sub">Latest run of each model, same test period. Lower error is better.</div>
+      <table>
+        <tr><th>Model</th><th class="n">MAE</th><th style="width:34%"></th><th class="n">RMSE</th><th class="n">MAPE</th></tr>
+        {% for r in latest %}
+        <tr class="{{ 'sel' if r.run_id == sel else '' }}">
+          <td><a href="/?run_id={{ r.run_id }}">{{ r.model_name }}</a>{% if r.run_id == best.run_id %}<span class="tag">best</span>{% endif %}</td>
+          <td class="n">{{ "%.1f"|format(r.mae) }}</td>
+          <td><div class="bar {{ 'best' if r.run_id == best.run_id else '' }}" style="width: {{ (r.mae|float / worst_mae * 100)|round(1) }}%"></div></td>
+          <td class="n">{{ "%.1f"|format(r.rmse) }}</td>
+          <td class="n">{{ "%.1f"|format(r.mape) }}%</td>
+        </tr>
+        {% endfor %}
+      </table>
+      <div class="sub" style="margin:12px 0 0">MAE and RMSE in kWh per day.</div>
+    </section>
+
+    <section class="card">
+      <h2>Last 14 forecast days</h2>
+      <div class="sub">Run #{{ run.run_id }} &middot; read from the <code>forecasts</code> table</div>
+      <table>
+        <tr><th>Date</th><th class="n">Predicted</th><th class="n">Actual</th><th class="n">Error</th></tr>
+        {% for f in last %}
+        {% set err = f.predicted_demand - f.actual_demand %}
+        <tr><td>{{ f.target_date.strftime('%a %d %b') }}</td>
+          <td class="n">{{ "{:,.0f}".format(f.predicted_demand) }}</td>
+          <td class="n">{{ "{:,.0f}".format(f.actual_demand) }}</td>
+          <td class="n err">{{ "%+.0f"|format(err) }}</td></tr>
+        {% endfor %}
+      </table>
+    </section>
+  </div>
+
+  <section class="card">
+    <h2>How the data flows</h2>
+    <div class="sub">Everything on this page is read back from PostgreSQL. No CSV is used after loading.</div>
+    <div class="flow">
+      <span>CSV</span>&rarr;<span>raw_sessions</span>&rarr;<span>sites &middot; stations &middot; users &middot; charging_sessions</span>&rarr;
+      <span>view daily_demand</span>&rarr;<span>ml/train.py</span>&rarr;<span>model_runs &middot; forecasts</span>&rarr;<span>this page</span>
+    </div>
+    <details style="margin-top:14px">
+      <summary>All training runs ({{ runs|length }})</summary>
+      <table style="margin-top:8px">
+        <tr><th>Run</th><th>Model</th><th class="n">MAE</th><th class="n">RMSE</th><th class="n">MAPE</th><th>Trained at</th></tr>
+        {% for r in runs %}
+        <tr class="{{ 'sel' if r.run_id == sel else '' }}"><td><a href="/?run_id={{ r.run_id }}">#{{ r.run_id }}</a></td><td>{{ r.model_name }}</td>
+          <td class="n">{{ "%.1f"|format(r.mae) }}</td><td class="n">{{ "%.1f"|format(r.rmse) }}</td>
+          <td class="n">{{ "%.1f"|format(r.mape) }}%</td><td>{{ r.trained_at.strftime('%Y-%m-%d %H:%M') }}</td></tr>
+        {% endfor %}
+      </table>
+    </details>
+  </section>
+  {% endif %}
+
+  <footer>JSON API: <a href="/api/forecasts?run_id={{ sel or 1 }}">/api/forecasts?run_id={{ sel or 1 }}</a> &middot; Database Management Systems project</footer>
+</main>
+</body>
+</html>
