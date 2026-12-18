@@ -5,6 +5,9 @@ three models are trained, and the forecasts are written back to PostgreSQL and s
 
 Data: anonymised charging sessions of a real charging operator, Jan-Nov 2026 (not included in the repo).
 
+## Screenshots
+![Dashboard](docs/screenshots/dashboard.png)
+
 ## Flow
 CSV -> PostgreSQL (Docker, `raw_sessions` -> normalised tables) -> `daily_demand` view -> `ml/train.py`
 (naive baseline, Linear Regression, Random Forest) -> `model_runs` + `forecasts` tables;
